@@ -188,7 +188,7 @@ _RAM_KEY = re.compile(
 # Aufzählungen ("64 / 96 / 128 GB"), Höchstwerte ("max. 64 GB", "aufrüstbar bis 64GB") sind keine Ausstattung der Anzeige
 _RAM_BEFORE_AMBIG = re.compile(
     # Wort unmittelbar vor der Zahl: "max. 64 GB", "bis zu 64 GB", "erweiterbar auf 64 GB", "aufrüstbar bis 64GB"
-    r"(?:\b(?:max\.?|maximal\w*|bis\s+zu|up\s+to|upgrade\s+to)\s*(?:konfiguration|ausbau|ram|arbeitsspeicher|speicher)?\s*:?\s*$)"
+    r"(?:(?<![mM]\d\s)(?<![mM]\d)\b(?:max\.?|maximal\w*|bis\s+zu|up\s+to|upgrade\s+to)\s*(?:konfiguration|ausbau|ram|arbeitsspeicher|speicher)?\s*:?\s*$)"
     r"|(?:\b(?:erweiterbar|aufr[üu]stbar|upgradef[äa]hig|ausbaubar)\s+(?:auf|bis(?:\s+zu)?|max\.?)\s*$)"
     # Aufzählung: "16 GB / 32 GB", "16GB oder 32GB", "16-32GB"
     r"|(?:\d-$)", re.I)
@@ -196,36 +196,38 @@ _RAM_LIST_PREV = re.compile(r"(?<![\d.,])(\d{1,4})\s*(?:gb)?\s*(?:/|\boder\b|\bo
 _RAM_AFTER_AMBIG = re.compile(r"^\s*(?:/|\boder\b|\bor\b)\s*\d{1,4}\s?gb\s*(?:RAM|(?:LP)?DDR\d)", re.I)  # "16 GB RAM / 32 GB RAM"
 
 
-def _ram_ambiguous(text: str, m: "re.Match[str]") -> bool:
+def _ram_ambiguous(text: str, m: "re.Match[str]", value: int) -> bool:
     before = text[max(0, m.start() - 40): m.start()]
     after = text[m.end(): m.end() + 40]
     prev = _RAM_LIST_PREV.search(before)       # "64 / 96 / 128 GB RAM": die Zahl davor ist selbst eine RAM-Größe
-    if prev and int(prev.group(1)) in _RAM_SIZES:
-        return True
+    if prev and int(prev.group(1)) in _RAM_SIZES and int(prev.group(1)) < value:
+        return True   # aufsteigende Liste; "512GB/16GB RAM" (Speicher/RAM) ist keine
     return bool(_RAM_BEFORE_AMBIG.search(before) or _RAM_AFTER_AMBIG.search(after))
 _RAM_BARE = re.compile(
     r"(?<![\d.,])(\d{1,4})\s?GB(?!\s*(?:SSD|HDD|NVMe|Flash|Fusion|Festplatte|Speicher|VRAM|Grafik|HBM|GDDR))", re.I
 )
 
 
-_RAM_KIT = re.compile(r"(?<![\d.,])([2-8])\s?[x×]\s?(\d{1,3})\s?GB\s*(?:LP)?DDR\d", re.I)
+_RAM_KIT = re.compile(
+    r"(?<![\d.,])([2-8])\s?[x×]\s?(\d{1,3})\s?GB\s*(?:(?:LP)?DDR\d|RAM\b)"
+    r"|\b(?:RAM|Arbeitsspeicher)\s*[:\-–]?\s*(?<![\d.,])([2-8])\s?[x×]\s?(\d{1,3})\s?GB", re.I)
 
 
 def detect_ram_gb(title: str, description: str = "", product: Optional[str] = None) -> Optional[int]:
     """RAM aus dem Text. Eine bloße Zahl im Titel ('64GB') zählt nur bei Apple-Geräten als RAM (sonst oft Speicher)."""
     for text in (title or "", description or ""):
         for m in _RAM_KIT.finditer(text):          # "2x 8GB DDR4" = 16 GB
-            v = int(m.group(1)) * int(m.group(2))
-            if v in _RAM_SIZES and not _ram_ambiguous(text, m):
+            v = int(m.group(1) or m.group(3)) * int(m.group(2) or m.group(4))
+            if v in _RAM_SIZES and not _ram_ambiguous(text, m, v):
                 return v
         for m in _RAM_KEY.finditer(text):
             v = int(m.group(1) or m.group(2) or m.group(3))
-            if v in _RAM_SIZES and not _ram_ambiguous(text, m):
+            if v in _RAM_SIZES and not _ram_ambiguous(text, m, v):
                 return v
     if product:
         for m in _RAM_BARE.finditer(title or ""):
             v = int(m.group(1))
-            if v in _RAM_SIZES and v <= 128 and not _ram_ambiguous(title or "", m):
+            if v in _RAM_SIZES and v <= 128 and not _ram_ambiguous(title or "", m, v):
                 return v
     return None
 
@@ -291,7 +293,8 @@ def detect_gpu(title: str, description: str = "", product: Optional[str] = None)
             if idx == 4 and not re.search(r"imac|radeon|amd|grafik|gpu|xt", text, re.I):
                 continue
             if idx == 5 and re.match(r"(?:GeForce\s+)?(?:GT|RX)\b|(?:GeForce\s+)?GT\s?\d|RX\s?\d", m.group(1), re.I) \
-                    and not re.search(r"nvidia|geforce|radeon|amd|gpu|grafik|vram|rtx|gtx", text, re.I):
+                    and not re.search(r"nvidia|geforce|radeon|amd|gpu|grafik|vram|rtx|gtx|xfx|sapphire|powercolor|asrock|msi|gigabyte|asus|zotac|palit|gainward|inno3d|pny", text, re.I) \
+                    and not re.match(r"\s*\d{1,2}\s?GB", text[m.end():]):
                 continue  # "Ford Mustang GT 500", "Lexus RX 450" sind keine Grafikkarten
             gpu, span = _norm_gpu(m, idx), m.span()
             break

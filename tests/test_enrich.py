@@ -136,3 +136,28 @@ def test_gpu_namen_vollstaendig_und_ohne_autos():
     assert detect_gpu("Mini PC", "AMD Radeon 8060S Grafik", None)["gpu"] == "Radeon 8060S"
     assert detect_gpu("Ford Mustang GT 500 Cabrio", "", None)["gpu"] is None
     assert detect_gpu("Lexus RX 450 Hybrid", "", None)["gpu"] is None
+
+
+def test_apple_chip_max_ist_kein_hoechstwert():
+    assert detect_ram_gb("MacBook Pro 16 M1 Max 32GB RAM 1TB", "") == 32
+    assert detect_ram_gb("Mac Studio M2 Max 64GB 1TB", "", "Mac Studio") == 64
+    assert detect_ram_gb("MacBook Pro 14 M1 Max 64 GB RAM", "") == 64
+
+
+def test_speicher_schraegstrich_ram_ist_keine_aufzaehlung():
+    assert detect_ram_gb("ThinkPad T14 512GB/16GB RAM", "") == 16
+    assert detect_ram_gb("Laptop", "i7, 256GB / 16GB RAM") == 16
+    assert detect_ram_gb("MacBook Air M1 256GB/8GB RAM", "") == 8
+    assert detect_ram_gb("RAM-Kit", "Lieferbar mit 64 / 96 / 128 GB RAM") is None
+
+
+def test_rx_karten_ohne_kontextwort():
+    assert detect_gpu("Sapphire RX 480 8GB", "", None)["gpu"] == "RX 480"
+    assert detect_gpu("XFX RX 6800 16GB", "", None)["gpu"] == "RX 6800"
+    assert detect_gpu("RX 7900 XTX 24GB", "", None)["gpu"] == "RX 7900 XTX"
+    assert detect_gpu("BMW GT 300 Coupé", "", None)["gpu"] is None
+
+
+def test_riegelpaar_ohne_ddr():
+    assert detect_ram_gb("PC", "RAM 2x8GB") == 16
+    assert detect_ram_gb("PC", "2x 16GB RAM") == 32
