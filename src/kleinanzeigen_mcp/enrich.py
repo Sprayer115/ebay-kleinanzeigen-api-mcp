@@ -217,7 +217,10 @@ def _ram_ambiguous(text: str, m: "re.Match[str]", value: int) -> bool:
         elif size_ok:
             # bloße Zahl ("16 / 32 GB RAM", "64 / 96 / 128 GB RAM"): Liste, wenn davor weitere Listenglieder stehen
             # oder der Treffer mit Leerzeichen vor GB geschrieben ist und aufsteigt; "Surface Pro 8 / 16GB RAM" bleibt unberührt
-            if _RAM_LIST_BEFORE_PREV.search(head) or (pv < value and re.match(r"\d{1,4}\s+GB", m.group(0), re.I)):
+            tight = re.search(r"\d/\s*$", prev.group(0)) is not None                    # "16/32GB RAM"
+            worded = re.search(r"\b(?:oder|or)\s*$", prev.group(0), re.I) is not None   # "16 oder 32GB RAM"
+            if _RAM_LIST_BEFORE_PREV.search(head) or (
+                    pv < value and (tight or worded or re.match(r"\d{1,4}\s+GB", m.group(0), re.I))):
                 return True
     return bool(_RAM_BEFORE_AMBIG.search(before) or _RAM_AFTER_AMBIG.search(after))
 _RAM_BARE = re.compile(

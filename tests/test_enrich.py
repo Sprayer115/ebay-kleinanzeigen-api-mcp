@@ -194,3 +194,9 @@ def test_modellnummern_und_vram_vor_schraegstrich_sind_keine_ram_liste():
         assert detect_ram_gb("Laptop", text) == erwartet, text
     for text in ("Laptop 16 / 32 GB RAM", "Laptop 8 / 16 / 32 GB RAM"):
         assert detect_ram_gb("Laptop", text) is None, text
+
+
+def test_kompakte_variantenlisten_sind_mehrdeutig():
+    for text in ("16/32GB RAM", "wahlweise 16/32GB RAM", "8/16GB RAM", "32/64GB DDR5", "Mini PC 16 oder 32GB RAM"):
+        assert detect_ram_gb("Mini PC", text) is None, text
+    assert detect_ram_gb("Laptop", "Surface Pro 8 / 16GB RAM / 256GB") == 16
