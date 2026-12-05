@@ -161,3 +161,18 @@ def test_rx_karten_ohne_kontextwort():
 def test_riegelpaar_ohne_ddr():
     assert detect_ram_gb("PC", "RAM 2x8GB") == 16
     assert detect_ram_gb("PC", "2x 16GB RAM") == 32
+
+
+def test_listen_in_jeder_reihenfolge_sind_mehrdeutig():
+    for text in ("Laptop 64 / 32 / 16 GB RAM", "Laptop 128 / 96 / 64 GB RAM", "Laptop 32GB / 16GB RAM",
+                 "Laptop 32GB oder 16GB RAM", "Wahlweise 16GB RAM / 32GB RAM", "Varianten: 8 GB RAM oder 16 GB RAM"):
+        assert detect_ram_gb("Laptop", text) is None, text
+    # Speicher/RAM bleibt eindeutig
+    assert detect_ram_gb("Laptop", "512GB/16GB RAM") == 16
+    assert detect_ram_gb("Laptop", "256GB/8GB RAM") == 8
+
+
+def test_apple_groessen_18_und_36():
+    assert detect_ram_gb("MacBook Pro M3 Max 36GB 1TB", "", "MacBook Pro") == 36
+    assert detect_ram_gb("MacBook Pro M3 Pro 18GB 512GB", "", "MacBook Pro") == 18
+    assert detect_ram_gb("MacBook Pro M1-Max 64GB", "", "MacBook Pro") == 64
