@@ -8,6 +8,7 @@ from mcp.server.fastmcp import FastMCP
 
 from ..client import KleinanzeigenClient, _as_bool
 from ..enrich import DEFAULT_MAX_AGE_DAYS, is_wanted_title, markdown_table
+from ..seller import format_seller
 from ..webtable import render_html, store_table
 
 logger = logging.getLogger(__name__)
@@ -199,8 +200,9 @@ def register_listing_tools(mcp: FastMCP):
         Hole vollständige Details zu einem Kleinanzeigen Inserat.
         
         Nutze dieses Tool nach search_listings, um alle Informationen zu einem
-        bestimmten Artikel zu erhalten: komplette Beschreibung, alle Bilder,
-        Verkäufer-Info und technische Details.
+        bestimmten Artikel zu erhalten: komplette Beschreibung, Merkmale (Zustand, Art ...)
+        und Verkäufer-Info (privat/gewerblich, aktiv seit, Abzeichen, Zahl der Anzeigen).
+        Bilder werden nicht geliefert.
         
         Args:
             listing_id: Die eindeutige Inserat-ID aus den Suchergebnissen (z.B. "2937345678")
@@ -212,9 +214,8 @@ def register_listing_tools(mcp: FastMCP):
             - Preis und Versandoptionen
             - Standort-Details
             - Anzahl Aufrufe
-            - Alle Bild-URLs
-            - Technische Details und Features
-            - Verkäufer-Informationen
+            - Merkmale der Anzeige (Zustand, Art, Marke ...)
+            - Verkäufer: Name, privat/gewerblich, aktiv seit, Abzeichen, Anzahl Anzeigen, Profil-Link
         
         Beispiele:
             - Details abrufen: listing_id="2937345678"
@@ -303,8 +304,9 @@ Prozessor, Speicher, Zustand), mit Filtername und gültigen Werten für search_l
                 description="""Hole vollständige Details zu einem Kleinanzeigen Inserat.
         
 Nutze dieses Tool nach search_listings, um alle Informationen zu einem
-bestimmten Artikel zu erhalten: komplette Beschreibung, alle Bilder,
-Verkäufer-Info und technische Details.""",
+bestimmten Artikel zu erhalten: komplette Beschreibung, Merkmale (Zustand, Art ...)
+und Verkäufer-Info (privat/gewerblich, aktiv seit, Abzeichen, Zahl der Anzeigen).
+Bilder werden nicht geliefert.""",
                 inputSchema={
                     "type": "object",
                     "properties": {
@@ -605,8 +607,7 @@ async def _get_listing_details_impl(listing_id: str) -> str:
             # Seller information
             if details.seller:
                 output_lines.append("Seller:")
-                for key, value in details.seller.items():
-                    output_lines.append(f"  {key}: {value}")
+                output_lines.extend(format_seller(details.seller))
                 output_lines.append("")
             
             output_lines.append(f"View online: https://www.kleinanzeigen.de/s-anzeige/{details.id}")

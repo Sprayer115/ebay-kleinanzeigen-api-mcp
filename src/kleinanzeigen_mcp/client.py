@@ -10,6 +10,7 @@ from playwright.async_api import Page, Browser, async_playwright
 import re
 from dataclasses import dataclass
 
+from .seller import parse_seller_html
 from .types import ListingSummary, ListingDetails, SearchError, DetailFetchError
 from .enrich import (
     DEFAULT_MAX_AGE_DAYS, Listing, parse_listing_date, parse_money, parse_price, ram_passes, today_berlin, vram_passes,
@@ -32,6 +33,21 @@ SORT_FIELDS = {
 SELLER_TYPES = ("privat", "gewerblich")
 AD_TYPES = ("angebote", "gesuche")
 SHIPPING_VALUES = ("ja", "nein")
+
+# Merkmale einer Anzeigenseite (Zustand, Art, Marke ...). Zwei Seitenvarianten: alt (li > Text + span.value)
+# und neu (li > span Name + span Wert). Wird für Suchanreicherung und Detailansicht gemeinsam benutzt.
+_ATTRS_FN = """doc => Array.from(doc.querySelectorAll('#viewad-details li')).map(li => {
+    const txt = e => e ? (e.textContent || '').replace(/\\s+/g, ' ').trim() : '';
+    const v = li.querySelector('.addetailslist--detail--value');
+    if (v) {
+        const label = Array.from(li.childNodes).filter(n => n.nodeType === 3).map(n => n.textContent).join(' ').replace(/\\s+/g, ' ').trim();
+        return [label, txt(v)];
+    }
+    const spans = Array.from(li.children).filter(e => e.tagName === 'SPAN');
+    return spans.length >= 2 ? [txt(spans[0]), txt(spans[1])] : ['', ''];
+}).filter(p => p[0] && p[1])"""
+# Verkäuferblock als HTML (Auswertung in seller.py); Profilbox enthält zusätzlich die Zahl der Anzeigen
+_SELLER_FN = """doc => { const b = doc.querySelector('#viewad-profile-box') || doc.querySelector('#viewad-contact'); return b ? b.outerHTML : ''; }"""
 _ATTR_KEY_RE = re.compile(r"^[a-z0-9_]+\.[a-z0-9_]+$")
 _ATTR_VAL_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
 
@@ -647,18 +663,9 @@ class KleinanzeigenClient:
                                 desc: d ? (d.querySelectorAll('br').forEach(b => b.replaceWith('\\n')), d.textContent).replace(/[ \\t]+/g, ' ').trim() : '',
                                 date: dateEl ? txt(dateEl) : '',
                                 ship: txt(doc.querySelector('#viewad-main-info')) || txt(main).slice(0, 1500),
-                                // zwei Seitenvarianten: alt (li > Text + span.value) und neu (li > span Name + span Wert)
-                                attrs: Array.from(doc.querySelectorAll('#viewad-details li')).map(li => {
-                                    const v = li.querySelector('.addetailslist--detail--value');
-                                    if (v) {
-                                        const label = Array.from(li.childNodes).filter(n => n.nodeType === 3).map(n => n.textContent).join(' ').replace(/\\s+/g, ' ').trim();
-                                        return [label, txt(v)];
-                                    }
-                                    const spans = Array.from(li.children).filter(e => e.tagName === 'SPAN');
-                                    return spans.length >= 2 ? [txt(spans[0]), txt(spans[1])] : ['', ''];
-                                }).filter(p => p[0] && p[1]),
+                                attrs: (__ATTRS_FN__)(doc),
                             };
-                        }""",
+                        }""".replace("__ATTRS_FN__", _ATTRS_FN),
                         raw_html,
                     )
                     if d.get("desc"):
@@ -713,11 +720,22 @@ class KleinanzeigenClient:
         context = await self.browser.new_context(
             user_agent='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
         )
+        # Bilder, Medien und Schriften werden nicht gebraucht (spart Zeit und Arbeitsspeicher)
+        async def _skip_media(route):
+            if route.request.resource_type in ("image", "media", "font"):
+                await route.abort()
+            else:
+                await route.continue_()
+        await context.route("**/*", _skip_media)
         page = await context.new_page()
         
         try:
             logger.info(f"Fetching details for listing {listing_id}")
-            await page.goto(url, timeout=30000, wait_until="domcontentloaded")
+            resp = await page.goto(url, timeout=30000, wait_until="domcontentloaded")
+            try:
+                raw_html = await resp.text() if resp else ""
+            except Exception:
+                raw_html = ""
             
             # Wait for view counter (optional, may not appear)
             try:
@@ -726,7 +744,7 @@ class KleinanzeigenClient:
                 logger.debug("View counter did not appear")
             
             # Extract all details
-            details = await self._extract_listing_details(page)
+            details = await self._extract_listing_details(page, raw_html)
             logger.info(f"Successfully fetched details for {listing_id}")
             return details
             
@@ -737,7 +755,7 @@ class KleinanzeigenClient:
             await page.close()
             await context.close()
     
-    async def _extract_listing_details(self, page: Page) -> ListingDetails:
+    async def _extract_listing_details(self, page: Page, raw_html: str = "") -> ListingDetails:
         """Extract complete listing information from detail page."""
         # Helper functions for extraction
         async def get_text(selector: str, default: str = "") -> str:
@@ -815,22 +833,30 @@ class KleinanzeigenClient:
         location = {"raw": location_text} if location_text else {}
         
         # Extract seller details
+        # Zuerst das vom Server gelieferte HTML, dann das DOM nach dem Nachladen (siehe _enrich_listings).
         seller = {}
-        seller_name = await get_text(".userprofile--name")
-        if seller_name:
-            seller["name"] = seller_name
+        try:
+            if raw_html:
+                html = await page.evaluate(
+                    "html => (" + _SELLER_FN + ")(new DOMParser().parseFromString(html, 'text/html'))", raw_html)
+                seller = parse_seller_html(html)
+            if not seller.get("name"):
+                seller = parse_seller_html(await page.evaluate("() => (" + _SELLER_FN + ")(document)"))
+        except Exception as e:
+            logger.warning(f"Seller block not readable: {e}")
         
         # Extract details section
         details = {}
-        if await page.query_selector("#viewad-details"):
-            detail_items = await page.query_selector_all("#viewad-details .addetailslist--detail")
-            for item in detail_items:
-                label_elem = await item.query_selector(".addetailslist--detail--label")
-                value_elem = await item.query_selector(".addetailslist--detail--value")
-                if label_elem and value_elem:
-                    label = (await label_elem.inner_text()).strip()
-                    value = (await value_elem.inner_text()).strip()
-                    details[label] = value
+        try:
+            pairs = []
+            if raw_html:
+                pairs = await page.evaluate(
+                    "html => (" + _ATTRS_FN + ")(new DOMParser().parseFromString(html, 'text/html'))", raw_html)
+            if not pairs:
+                pairs = await page.evaluate("() => (" + _ATTRS_FN + ")(document)")
+            details = {k[:60]: v[:120] for k, v in pairs}
+        except Exception as e:
+            logger.warning(f"Details block not readable: {e}")
         
         # Extract features
         features = {}
