@@ -192,7 +192,11 @@ _RAM_BEFORE_AMBIG = re.compile(
     r"|(?:\b(?:erweiterbar|aufr[üu]stbar|upgradef[äa]hig|ausbaubar)\s+(?:auf|bis(?:\s+zu)?|max\.?)\s*$)"
     # Aufzählung: "16 GB / 32 GB", "16GB oder 32GB", "16-32GB"
     r"|(?:\d-$)", re.I)
-_RAM_LIST_PREV = re.compile(r"(?<![\d.,])(\d{1,4})\s*(?:gb)?\s*(?:RAM|(?:LP)?DDR\d\w*)?\s*(?:/|\boder\b|\bor\b)\s*$", re.I)
+# Zahl direkt vor "/", "oder", "or": Buchstabe davor ("G8", "i7", "T14") oder "Gen 4" sind Modellnummern, keine RAM-Größe
+_RAM_LIST_PREV = re.compile(
+    r"(?<![\w.,])(?<!Gen\s)(?<!Gen)(\d{1,4})(\s*gb)?(\s*(?:RAM|(?:LP)?DDR\d\w*))?\s*(?:/|\boder\b|\bor\b)\s*$", re.I)
+_RAM_LIST_BEFORE_PREV = re.compile(r"(?<![\w.,])\d{1,4}\s*(?:gb)?\s*(?:/|\boder\b|\bor\b)\s*$", re.I)
+_GPU_BEFORE = re.compile(r"(?:RTX|GTX|GT|RX|Radeon|Quadro|Arc)\s?[A-Z]?\d{3,4}\w*\s*(?:Ti|Super|XTX|XT|M)?\s*(?:Ti|Super)?\s*$", re.I)
 _RAM_AFTER_AMBIG = re.compile(r"^\s*(?:/|\boder\b|\bor\b)\s*\d{1,4}\s?gb\s*(?:RAM|(?:LP)?DDR\d)", re.I)  # "16 GB RAM / 32 GB RAM"
 
 
@@ -203,8 +207,18 @@ def _ram_ambiguous(text: str, m: "re.Match[str]", value: int) -> bool:
     if prev:
         pv = int(prev.group(1))
         # Liste von RAM-Größen in beliebiger Reihenfolge; ab 128 GB davor ist es meist Speicher ("512GB/16GB RAM", "256GB/8GB RAM")
-        if pv in _RAM_SIZES and pv <= 96 or (pv == 128 and value > pv):
-            return True
+        size_ok = (pv in _RAM_SIZES and pv <= 96) or (pv == 128 and value > pv)
+        has_unit = bool(prev.group(2) or prev.group(3))
+        head = before[:prev.start()]
+        if size_ok and has_unit:
+            # "RTX 4060 8GB / 32GB RAM": die Zahl davor ist der Grafikspeicher, keine RAM-Alternative
+            if not _GPU_BEFORE.search(head):
+                return True
+        elif size_ok:
+            # bloße Zahl ("16 / 32 GB RAM", "64 / 96 / 128 GB RAM"): Liste, wenn davor weitere Listenglieder stehen
+            # oder der Treffer mit Leerzeichen vor GB geschrieben ist und aufsteigt; "Surface Pro 8 / 16GB RAM" bleibt unberührt
+            if _RAM_LIST_BEFORE_PREV.search(head) or (pv < value and re.match(r"\d{1,4}\s+GB", m.group(0), re.I)):
+                return True
     return bool(_RAM_BEFORE_AMBIG.search(before) or _RAM_AFTER_AMBIG.search(after))
 _RAM_BARE = re.compile(
     r"(?<![\d.,])(\d{1,4})\s?GB(?!\s*(?:SSD|HDD|NVMe|Flash|Fusion|Festplatte|Speicher|VRAM|Grafik|HBM|GDDR))", re.I

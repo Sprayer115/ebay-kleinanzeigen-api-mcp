@@ -176,3 +176,21 @@ def test_apple_groessen_18_und_36():
     assert detect_ram_gb("MacBook Pro M3 Max 36GB 1TB", "", "MacBook Pro") == 36
     assert detect_ram_gb("MacBook Pro M3 Pro 18GB 512GB", "", "MacBook Pro") == 18
     assert detect_ram_gb("MacBook Pro M1-Max 64GB", "", "MacBook Pro") == 64
+
+
+def test_modellnummern_und_vram_vor_schraegstrich_sind_keine_ram_liste():
+    for text, erwartet in [
+        ("EliteBook 840 G8 / 16GB RAM / 512GB", 16),
+        ("ThinkPad T14 Gen 4 / 16GB RAM", 16),
+        ("ThinkPad X1 Carbon Gen 12 / 32GB RAM", 32),
+        ("Surface Pro 8 / 16GB RAM / 256GB", 16),
+        ("RTX 4060 8GB / 32GB RAM", 32),
+        ("GTX 1650 4GB / 16GB DDR4", 16),
+        ("Ryzen 5 5600 / 16GB RAM / 512GB SSD", 16),
+        ("i5-8250U / 8GB RAM", 8),
+        ("i7 / 16GB RAM", 16),
+        ("Windows 11 / 16GB RAM", 16),
+    ]:
+        assert detect_ram_gb("Laptop", text) == erwartet, text
+    for text in ("Laptop 16 / 32 GB RAM", "Laptop 8 / 16 / 32 GB RAM"):
+        assert detect_ram_gb("Laptop", text) is None, text
