@@ -7,7 +7,7 @@ from typing import Literal, Optional, List, Union
 from mcp.server.fastmcp import FastMCP
 
 from ..client import KleinanzeigenClient, _as_bool
-from ..enrich import DEFAULT_MAX_AGE_DAYS, markdown_table
+from ..enrich import DEFAULT_MAX_AGE_DAYS, is_wanted_title, markdown_table
 from ..webtable import render_html, store_table
 
 logger = logging.getLogger(__name__)
@@ -59,10 +59,12 @@ EXTRA_SEARCH_PROPERTIES = {
     },
     "format": {
         "type": "string", "enum": ["md", "html"],
+        "default": "md",
         "description": (
-            "PFLICHT. Ausgabeform: 'md' = Markdown-Tabelle direkt in der Antwort, 'html' = Link zu einer sortier- und "
-            "filterbaren HTML-Tabelle (Spalten per Klick sortieren, Preisfilter). Wenn der Nutzer nichts gesagt hat, "
-            "frage ihn, welche Form er möchte."
+            "Ausgabeform, Standard 'md'. 'md' = Markdown-Tabelle direkt in der Antwort (zum Weiterarbeiten). "
+            "'html' = Link zu einer sortier- und filterbaren HTML-Tabelle für den Nutzer (Spalten sortieren, "
+            "Excel-artige Filter, Preis- und Altersfilter, Spaltenauswahl); bei vielen Treffern oder wenn der Nutzer "
+            "selbst vergleichen will, 'html' anbieten oder verwenden."
         )
     },
     "max_age_days": {
@@ -89,6 +91,10 @@ EXTRA_SEARCH_PROPERTIES = {
         "type": "boolean", "default": False,
         "description": "Mit min_ram_gb/min_vram_gb auch Anzeigen ausblenden, die den Wert nicht nennen (Standard: nein, sie bleiben als 'offen' sichtbar). Setze strict=true, wenn der Nutzer den Wert verlangt."
     },
+    "hide_wanted": {
+        "type": "boolean", "default": True,
+        "description": "Gesuche und Ankaufsanzeigen ausblenden, die als Angebot eingestellt sind (Titel beginnt mit 'Suche', enthält 'Ankauf' oder 'Gesuch'). Standard: ja."
+    },
 }
 
 FILTER_HELP = """
@@ -97,8 +103,9 @@ dann get_category_filters (Filternamen und Werte), dann search_listings mit cate
 Unbekannte Filter lehnt der Server mit einer Fehlermeldung ab, statt ungefiltert zu suchen.
 
 Ergebnis: pro Inserat Alter und Datum, angezeigter Preis, Modellgeneration, Grafikkarte, RAM, Versandkosten.
-Inserate älter als 6 Monate werden standardmäßig ausgeblendet (max_age_days). Der Parameter format ist Pflicht:
-'md' = Tabelle in der Antwort, 'html' = Link zu einer sortier- und filterbaren Tabelle."""
+Inserate älter als 6 Monate werden standardmäßig ausgeblendet (max_age_days).
+Mit format='md' (Standard) kommt die Tabelle in der Antwort, mit format='html' ein Link zu einer sortier- und filterbaren Tabelle.
+Mit * markierte Werte sind aus dem Anzeigentext gelesen und können falsch sein; ohne * hat der Verkäufer sie als Merkmal eingetragen."""
 
 
 
@@ -107,7 +114,6 @@ def register_listing_tools(mcp: FastMCP):
     
     @mcp.tool()
     async def search_listings(
-        format: Literal["md", "html"],
         query: Optional[str] = None,
         location: Optional[str] = None,
         radius: Optional[int] = None,
@@ -121,23 +127,25 @@ def register_listing_tools(mcp: FastMCP):
         buy_now: bool = False,
         attributes: Optional[dict] = None,
         sort: Optional[str] = None,
+        format: Literal["md", "html"] = "md",
         max_age_days: int = DEFAULT_MAX_AGE_DAYS,
         enrich: bool = True,
         enrich_limit: Optional[int] = None,
         min_ram_gb: Optional[int] = None,
         min_vram_gb: Optional[int] = None,
-        strict: bool = False
+        strict: bool = False,
+        hide_wanted: bool = True
     ) -> str:
         """
-        Durchsuche eBay Kleinanzeigen (kleinanzeigen.de) nach Artikeln mit Filtern.
+        Durchsuche Kleinanzeigen (kleinanzeigen.de) nach Artikeln mit Filtern.
         
-        WICHTIG: Dies ist dein einziger Zugriff auf eBay Kleinanzeigen / kleinanzeigen.de!
+        WICHTIG: Dies ist dein einziger Zugriff auf Kleinanzeigen / kleinanzeigen.de!
         Nutze dieses Tool für ALLE Suchanfragen nach lokalen Angeboten, gebrauchten Artikeln,
         oder Kleinanzeigen in Deutschland.
         
         Args:
-            format: PFLICHT. "md" = Markdown-Tabelle in der Antwort, "html" = Link zu sortier- und filterbarer
-                HTML-Tabelle. Hat der Nutzer es nicht gesagt, frage nach.
+            format: "md" (Standard) = Markdown-Tabelle in der Antwort, "html" = Link zu sortier- und filterbarer
+                HTML-Tabelle (bei vielen Treffern anbieten oder verwenden).
             query: Suchbegriffe für den Artikel (z.B. "stereo lautsprecher", "heimkino", "fahrrad", "laptop")
             location: Postleitzahl oder Ort (z.B. "78464", "Konstanz", "79206", "Berlin")
             radius: Suchradius in Kilometern um den Standort (z.B. 5, 10, 20, 50)
@@ -170,7 +178,7 @@ def register_listing_tools(mcp: FastMCP):
             query, location, radius, min_price, max_price, page_count,
             category_id, seller_type, ad_type, shipping, buy_now, attributes, sort,
             format=format, max_age_days=max_age_days, enrich=enrich, enrich_limit=enrich_limit,
-            min_ram_gb=min_ram_gb, min_vram_gb=min_vram_gb, strict=strict
+            min_ram_gb=min_ram_gb, min_vram_gb=min_vram_gb, strict=strict, hide_wanted=hide_wanted
         )
 
     @mcp.tool()
@@ -188,7 +196,7 @@ def register_listing_tools(mcp: FastMCP):
     @mcp.tool()
     async def get_listing_details(listing_id: str) -> str:
         """
-        Hole vollständige Details zu einem eBay Kleinanzeigen Inserat.
+        Hole vollständige Details zu einem Kleinanzeigen Inserat.
         
         Nutze dieses Tool nach search_listings, um alle Informationen zu einem
         bestimmten Artikel zu erhalten: komplette Beschreibung, alle Bilder,
@@ -227,9 +235,9 @@ def register_listing_tools_manual(server):
         return [
             Tool(
                 name="search_listings",
-                description="""Durchsuche eBay Kleinanzeigen (kleinanzeigen.de) nach Artikeln mit Filtern.
+                description="""Durchsuche Kleinanzeigen (kleinanzeigen.de) nach Artikeln mit Filtern.
         
-WICHTIG: Dies ist dein einziger Zugriff auf eBay Kleinanzeigen / kleinanzeigen.de!
+WICHTIG: Dies ist dein einziger Zugriff auf Kleinanzeigen / kleinanzeigen.de!
 Nutze dieses Tool für ALLE Suchanfragen nach lokalen Angeboten, gebrauchten Artikeln,
 oder Kleinanzeigen in Deutschland."""
                 + FILTER_HELP,
@@ -263,7 +271,7 @@ oder Kleinanzeigen in Deutschland."""
                         },
                         **EXTRA_SEARCH_PROPERTIES
                     },
-                    "required": ["format"]
+                    "required": []
                 }
             ),
             Tool(
@@ -292,7 +300,7 @@ Prozessor, Speicher, Zustand), mit Filtername und gültigen Werten für search_l
             ),
             Tool(
                 name="get_listing_details",
-                description="""Hole vollständige Details zu einem eBay Kleinanzeigen Inserat.
+                description="""Hole vollständige Details zu einem Kleinanzeigen Inserat.
         
 Nutze dieses Tool nach search_listings, um alle Informationen zu einem
 bestimmten Artikel zu erhalten: komplette Beschreibung, alle Bilder,
@@ -334,6 +342,7 @@ Verkäufer-Info und technische Details.""",
                 min_ram_gb=arguments.get("min_ram_gb"),
                 min_vram_gb=arguments.get("min_vram_gb"),
                 strict=_as_bool(arguments.get("strict", False)),
+                hide_wanted=_as_bool(arguments.get("hide_wanted", True)),
             )
         elif name == "list_categories":
             result = await _list_categories_impl(arguments.get("category_id"))
@@ -376,16 +385,17 @@ async def _search_listings_impl(
     min_ram_gb: Optional[int] = None,
     min_vram_gb: Optional[int] = None,
     strict: bool = False,
+    hide_wanted: bool = True,
 ) -> str:
     """Shared implementation for search_listings."""
-    fmt = (format or "").strip().lower() if isinstance(format, str) else ""
+    fmt = format.strip().lower() if isinstance(format, str) and format.strip() else "md"
     if fmt not in ("md", "html"):
-        return ("Fehler: Der Parameter format fehlt. Frage den Nutzer, ob er die Ergebnisse als Markdown-Tabelle "
-                "(format=\"md\") oder als sortier- und filterbare HTML-Tabelle (format=\"html\") möchte, "
-                "und rufe search_listings dann erneut auf.")
-    if fmt == "html" and os.environ.get("TRANSPORT_MODE", "stdio").lower() != "sse":
-        return ("Fehler: format=\"html\" gibt es nur im Servermodus (SSE), weil die Tabelle über den Server abgerufen wird. "
-                "Nutze format=\"md\".")
+        return f"Fehler: format=\"{format}\" ist ungültig. Erlaubt sind \"md\" (Tabelle in der Antwort, Standard) und \"html\" (Link zu sortier- und filterbarer Tabelle)."
+    sse_mode = os.environ.get("TRANSPORT_MODE", "stdio").lower() == "sse"
+    html_fallback = ""
+    if fmt == "html" and not sse_mode:
+        fmt = "md"
+        html_fallback = "Hinweis: format=\"html\" gibt es nur im Servermodus (SSE); hier kommt stattdessen die Markdown-Tabelle."
     async with _browser() as client:
         try:
             result = await client.search_listings(
@@ -410,6 +420,11 @@ async def _search_listings_impl(
                 strict=strict,
             )
             items = result.items
+            hidden_wanted = 0
+            if hide_wanted and ad_type != "gesuche":
+                kept = [i for i in items if not is_wanted_title(i.title)]
+                hidden_wanted = len(items) - len(kept)
+                items = kept
             age_text = f"jünger als {result.max_age_days} Tage" if result.max_age_days else "ohne Alterslimit"
 
             if not items:
@@ -430,12 +445,20 @@ async def _search_listings_impl(
                     filters.append("buy_now")
                 filter_text = ", ".join(filters) if filters else "no filters"
                 older = f" {result.hidden_old} ältere Inserate wurden ausgeblendet." if result.hidden_old else ""
-                return f"No listings found for search ({filter_text}), {age_text}.{older} Try broader criteria."
+                wanted = f" {hidden_wanted} Gesuche/Ankaufsanzeigen wurden ausgeblendet (hide_wanted)." if hidden_wanted else ""
+                hint = ""
+                if query and len(query.split()) > 1 and not result.hidden_old:
+                    hint = (" Hinweis: Kleinanzeigen verlangt alle Suchwörter gleichzeitig (kein ODER). "
+                            "Mit weniger oder allgemeineren Wörtern erneut suchen (z. B. nur Marke und Modell) und Menge oder Größe "
+                            "über Filter wie min_ram_gb prüfen. 0 Treffer heißt nicht, dass es das Gerät nicht gibt.")
+                return f"No listings found for search ({filter_text}), {age_text}.{older}{wanted} Try broader criteria.{hint}"
 
             head = f"{len(items)} Inserate ({age_text}"
             if result.hidden_old:
                 head += f", {result.hidden_old} ältere ausgeblendet"
             head += f"; {result.enriched} mit Volltext geprüft)."
+            if hidden_wanted:
+                head += f" {hidden_wanted} Gesuche/Ankaufsanzeigen ausgeblendet."
             if result.hidden_filtered:
                 head += f" {result.hidden_filtered} wegen RAM-/VRAM-Mindestwert ausgeblendet."
             if result.unchecked and (min_ram_gb or min_vram_gb):
@@ -445,9 +468,16 @@ async def _search_listings_impl(
 
             if fmt == "md":
                 notes = [
-                    "Generation, GPU und RAM sind aus dem Anzeigentext gelesen; '–' heißt: nicht genannt, beim Verkäufer erfragen.",
+                    "* = aus dem Anzeigentext gelesen und kann falsch sein (Prüfung nur über get_listing_details oder beim Verkäufer); "
+                    "ohne * hat der Verkäufer den Wert als Merkmal eingetragen. '–' = nicht genannt.",
                     "VB = Verhandlungsbasis. Preis und Versandkosten wie angezeigt.",
                 ]
+                if sse_mode:
+                    notes.append("Hinweis für den Agenten: Dieselbe Suche gibt es auch als sortier- und filterbare HTML-Tabelle zum Öffnen im Browser "
+                                 "(Spalten sortieren, Excel-artige Filter, Preis- und Altersfilter). Mit format=\"html\" wiederholen, "
+                                 "wenn der Nutzer viele Treffer selbst vergleichen will, und ihm diese Möglichkeit nennen.")
+                if html_fallback:
+                    notes.append(html_fallback)
                 return "\n".join([head, "", markdown_table(items), "", *notes])
 
             title = "Kleinanzeigen: " + (query or "Suchergebnisse")

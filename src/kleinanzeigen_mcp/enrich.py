@@ -181,24 +181,38 @@ def detect_generation(title: str, description: str = "") -> Tuple[Optional[str],
 _RAM_SIZES = {4, 8, 12, 16, 24, 32, 48, 64, 96, 128, 192, 256, 384, 512, 768, 1024}
 _RAM_KEY = re.compile(
     r"(?<![\d.,])(\d{1,4})\s?GB\s*(?:DDR\d\w*\s*)?(?:ECC\s*)?(?:gemeinsame[rn]?\s+|unified\s+)?(?:RAM|Arbeitsspeicher|Hauptspeicher|Memory)\b"
-    r"|\b(?:RAM|Arbeitsspeicher|Hauptspeicher|Unified\s+Memory)\b\s*[:\-–]?\s*(\d{1,4})\s?GB",
+    r"|\b(?:RAM|Arbeitsspeicher|Hauptspeicher|Unified\s+Memory)\b\s*[:\-–]?\s*(\d{1,4})\s?GB"
+    r"|(?<![\d.,])(\d{1,4})\s?GB\s*(?:LP)?DDR\d",
     re.I,
 )
+# Aufzählungen ("64 / 96 / 128 GB"), Höchstwerte ("max. 64 GB", "aufrüstbar bis 64GB") sind keine Ausstattung der Anzeige
+_RAM_BEFORE_AMBIG = re.compile(
+    r"(?:\b(?:max\.?|maximal|bis\s+zu|bis|aufr[üu]stbar|erweiterbar|up\s+to|upgrade\s+to|konfigur\w*)\s*(?:auf|zu|to)?[^.\n]{0,20}$)"
+    r"|(?:\d\s*(?:gb)?\s*(?:/|\boder\b|\bor\b)\s*$)|(?:\d-$)", re.I)
+_RAM_AFTER_AMBIG = re.compile(r"^\s*(?:/|\boder\b|\bor\b)\s*\d{1,4}\s?gb|^[^.\n]{0,12}\b(?:max\.?|maximal|aufr[üu]stbar|erweiterbar)\b", re.I)
+
+
+def _ram_ambiguous(text: str, m: "re.Match[str]") -> bool:
+    before = text[max(0, m.start() - 40): m.start()]
+    after = text[m.end(): m.end() + 40]
+    return bool(_RAM_BEFORE_AMBIG.search(before) or _RAM_AFTER_AMBIG.search(after))
 _RAM_BARE = re.compile(
     r"(?<![\d.,])(\d{1,4})\s?GB(?!\s*(?:SSD|HDD|NVMe|Flash|Fusion|Festplatte|Speicher|VRAM|Grafik|HBM|GDDR))", re.I
 )
 
 
-def detect_ram_gb(title: str, description: str = "") -> Optional[int]:
+def detect_ram_gb(title: str, description: str = "", product: Optional[str] = None) -> Optional[int]:
+    """RAM aus dem Text. Eine bloße Zahl im Titel ('64GB') zählt nur bei Apple-Geräten als RAM (sonst oft Speicher)."""
     for text in (title or "", description or ""):
         for m in _RAM_KEY.finditer(text):
-            v = int(m.group(1) or m.group(2))
-            if v in _RAM_SIZES:
+            v = int(m.group(1) or m.group(2) or m.group(3))
+            if v in _RAM_SIZES and not _ram_ambiguous(text, m):
                 return v
-    for m in _RAM_BARE.finditer(title or ""):
-        v = int(m.group(1))
-        if v in _RAM_SIZES and v <= 128:
-            return v
+    if product:
+        for m in _RAM_BARE.finditer(title or ""):
+            v = int(m.group(1))
+            if v in _RAM_SIZES and v <= 128 and not _ram_ambiguous(title or "", m):
+                return v
     return None
 
 
@@ -218,10 +232,13 @@ _GPU_PATTERNS = [
     re.compile(r"(?:Radeon\s+)?Pro\s+Vega\s*(II|\d{2})", re.I),
     re.compile(r"Vega\s*(48|56|64|20|16)\b", re.I),
     re.compile(r"Radeon\s+Pro\s+(W\d{4}X?|5[3-7]\d{2}(?:\s?XT|M)?|5[5-8]\d(?:X)?)\b", re.I),
-    re.compile(r"\bPro\s+(5[5-8]\d(?:X)?)\b", re.I),
-    re.compile(r"\b(5[3-7]00)(\s?XT)?\b", re.I),
-    re.compile(r"\b(GeForce\s+(?:GTX|RTX|GT)\s*\d{3,4}\w*|Quadro\s+\w+\d+|RX\s?\d{3,4}\w*)\b", re.I),
+    re.compile(r"\bPro\s+(5[5-8]\d(?:X)?)\b", re.I),          # nur Apple: Radeon Pro 555 ... 580
+    re.compile(r"\b(5[3-7]00)(\s?XT)?\b", re.I),                 # nur Apple: Radeon Pro 5300 ... 5700 (iMac 2019/2020)
+    re.compile(
+        r"\b((?:GeForce\s+)?(?:GTX|RTX|GT)\s?\d{3,4}(?:\s?(?:Ti|Super|M))?|Quadro\s+\w+\d+|RX\s?\d{3,4}(?:\s?(?:XT|M))?"
+        r"|Radeon\s+\d{3}M|Arc\s+[AB]\d{3}M?|Iris\s+Xe)\b", re.I),
 ]
+_APPLE_ONLY_GPU = {3, 4}
 _VRAM_EXPL = re.compile(
     r"(?<![\d.,])(\d{1,2})\s?GB\s*(?:VRAM|Grafik\w*|GDDR\d?\w*|HBM\d?\w*|Videospeicher)|"
     r"(?:VRAM|Grafik\w*|Videospeicher)[^.\n]{0,30}?(?<![\d.,])(\d{1,2})\s?GB(?!\s*(?:RAM|DDR|SSD|HDD|Flash|Speicher|Arbeitsspeicher|NVMe))",
@@ -239,7 +256,10 @@ def _norm_gpu(m: "re.Match[str]", idx: int) -> str:
         return "Radeon Pro " + re.sub(r"\s+", " ", m.group(1)).upper().replace(" XT", " XT")
     if idx == 4:
         return "Radeon Pro " + m.group(1) + (" XT" if m.group(2) else "")
-    return re.sub(r"\s+", " ", m.group(1)).strip()
+    name = re.sub(r"\s+", " ", m.group(1)).strip()
+    name = re.sub(r"^GeForce\s+", "", name, flags=re.I)
+    name = re.sub(r"\b(RTX|GTX|GT|RX)\s?(\d)", lambda x: x.group(1).upper() + " " + x.group(2), name, flags=re.I)
+    return name
 
 
 def detect_gpu(title: str, description: str = "", product: Optional[str] = None) -> Dict[str, Any]:
@@ -250,12 +270,14 @@ def detect_gpu(title: str, description: str = "", product: Optional[str] = None)
     for idx, rx in enumerate(_GPU_PATTERNS):
         m = rx.search(text)
         if m:
+            if idx in _APPLE_ONLY_GPU and not product:
+                continue  # nackte Zahlen wie "5600" (DDR5-5600) sind ohne Apple-Gerät keine Grafikkarte
             if idx == 4 and not re.search(r"imac|radeon|amd|grafik|gpu|xt", text, re.I):
                 continue
             gpu, span = _norm_gpu(m, idx), m.span()
             break
-    if gpu is None:
-        m = re.search(r"Radeon(?:\s+Pro)?|AMD\s+Grafik\w*|Nvidia\s+\w+", text, re.I)
+    if gpu is None and product:
+        m = re.search(r"Radeon(?:\s+Pro)?", text, re.I)
         if m:
             gpu, span = re.sub(r"\s+", " ", m.group(0)).strip(), m.span()
 
@@ -264,7 +286,7 @@ def detect_gpu(title: str, description: str = "", product: Optional[str] = None)
     if m:
         vram = int(m.group(1) or m.group(2))
     if vram is None and span:
-        window = text[span[1]: span[1] + 30]
+        window = text[span[1]: span[1] + 16]
         mm = _VRAM_NEAR.search(window)
         if mm and not re.match(r"\s*(?:SSD|RAM|DDR|HDD)", window[mm.end():], re.I):
             vram = int(mm.group(1))
@@ -351,6 +373,16 @@ def detect_cpu(title: str, description: str = "") -> Optional[str]:
     return " · ".join(parts)
 
 
+# ---------------------------------------------------------------- Gesuche
+
+_WANTED = re.compile(r"^\W*(?:ich\s+)?(?:suche|suchen|gesucht|gesuch|kaufe|wir\s+kaufen|wir\s+suchen)\b|\bankauf\b|\bgesuch\b", re.I)
+
+
+def is_wanted_title(title: str) -> bool:
+    """Titel, die ein Gesuch oder einen Ankauf sind, obwohl sie als Angebot eingestellt wurden (z. B. 'SUCHE ANKAUF SODIMM')."""
+    return bool(_WANTED.search(title or ""))
+
+
 # ---------------------------------------------------------------- Datensatz
 
 @dataclass
@@ -377,6 +409,9 @@ class Listing:
     vram_min: Optional[int] = None
     gpu_status: str = "offen"
     ram_gb: Optional[int] = None
+    ram_src: str = "Text"   # "Attribut" = vom Verkäufer als Merkmal eingetragen, "Text" = aus dem Anzeigentext gelesen
+    cpu_src: str = "Text"
+    gpu_src: str = "Text"
     attrs: Dict[str, str] = field(default_factory=dict)  # Kategorie-Merkmale der Anzeige (Detailseite)
     enriched: bool = False
 
@@ -387,7 +422,7 @@ class Listing:
         self.cpu = detect_cpu(self.title, self.description)
         g = detect_gpu(self.title, self.description, self.product)
         self.gpu, self.vram_gb, self.vram_min, self.gpu_status = g["gpu"], g["vram_gb"], g["vram_min"], g["status"]
-        self.ram_gb = detect_ram_gb(self.title, self.description)
+        self.ram_gb = detect_ram_gb(self.title, self.description, self.product)
         self._apply_attrs()
         if self.listing_date is not None:
             self.age_days = (today or today_berlin()).toordinal() - self.listing_date.toordinal()
@@ -401,10 +436,13 @@ class Listing:
                     re.search(r"gb", label, re.I) and re.match(r"\s*(\d+)\s*$", value))
                 if m and int(m.group(1)) in _RAM_SIZES:
                     self.ram_gb = int(m.group(1))
+                    self.ram_src = "Attribut"
             elif re.match(r"prozessor|cpu", low) and value:
                 self.cpu = value
+                self.cpu_src = "Attribut"
             elif re.match(r"grafik|gpu", low) and value and not self.gpu:
                 self.gpu = value
+                self.gpu_src = "Attribut"
             elif re.match(r"erscheinungsjahr|baujahr|modelljahr", low) and not self.generation:
                 m = re.search(r"20\d\d|19\d\d", value)
                 if m:
@@ -445,11 +483,16 @@ def _fmt_ship(it: Listing) -> Optional[str]:
     return None
 
 
+def _star(src: str) -> str:
+    """'*' = aus dem Anzeigentext gelesen (kann falsch sein); ohne '*' hat der Verkäufer es als Merkmal eingetragen."""
+    return "" if src == "Attribut" else "*"
+
+
 def _fmt_vram(it: Listing) -> Optional[str]:
     if it.vram_gb:
-        return f"{it.vram_gb} GB"
+        return f"{it.vram_gb} GB*"
     if it.vram_min:
-        return f"≥ {it.vram_min} GB (Modell)"
+        return f"≥ {it.vram_min} GB (Modell)*"
     return "offen" if it.gpu else None
 
 
@@ -492,10 +535,10 @@ def build_table(items: List[Listing], attr_min_coverage: float = 0.25, max_attr_
         (Column("price", "Preis", "price", num=True, filter="range", core=True), lambda i: (fmt_price(i) if i.price is not None else None, i.price)),
         (Column("gen", "Generation", "text"), lambda i: ((i.generation + (" (abgeleitet)" if i.generation_source == "abgeleitet" else "")) if i.generation else None, None)),
         (Column("type", "Gerät", "text"), lambda i: (i.product, None)),
-        (Column("cpu", "Prozessor", "text"), lambda i: (i.cpu, None)),
-        (Column("gpu", "Grafikkarte", "text"), lambda i: (i.gpu, None)),
+        (Column("cpu", "Prozessor", "text"), lambda i: ((i.cpu + _star(i.cpu_src)) if i.cpu else None, None)),
+        (Column("gpu", "Grafikkarte", "text"), lambda i: ((i.gpu + _star(i.gpu_src)) if i.gpu else None, None)),
         (Column("vram", "VRAM", "text", num=True), lambda i: (_fmt_vram(i), i.vram_gb if i.vram_gb else i.vram_min)),
-        (Column("ram", "RAM", "text", num=True), lambda i: ((f"{i.ram_gb} GB") if i.ram_gb else None, i.ram_gb)),
+        (Column("ram", "RAM", "text", num=True), lambda i: ((f"{i.ram_gb} GB" + _star(i.ram_src)) if i.ram_gb else None, i.ram_gb)),
     ]
     tail: List[Tuple[Column, Any]] = [
         (Column("ship", "Versand", "text", num=True, core=True), lambda i: (_fmt_ship(i), i.shipping_cost or (0 if i.shipping else None))),

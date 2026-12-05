@@ -163,7 +163,7 @@ def register_prompts_manual(server):
 # Shared implementation functions
 def _find_deals_impl(item_type: str, max_budget: int, location: str = "Germany") -> str:
     """Shared implementation for find_deals prompt."""
-    return f"""You are helping a user find the best deals for {item_type} on eBay Kleinanzeigen.
+    return f"""You are helping a user find the best deals for {item_type} on Kleinanzeigen.
 
 **User Requirements:**
 - Item: {item_type}
@@ -193,7 +193,7 @@ Begin your search now."""
 def _compare_listings_impl(listing_ids: str) -> str:
     """Shared implementation for compare_listings prompt."""
     ids = [id.strip() for id in listing_ids.split(",")]
-    return f"""You are helping a user compare multiple eBay Kleinanzeigen listings.
+    return f"""You are helping a user compare multiple Kleinanzeigen listings.
 
 **Listings to Compare:**
 {', '.join(ids)}
@@ -229,7 +229,7 @@ def _monitor_search_impl(query: str, location: str = "", max_price: int = 0) -> 
     if max_price > 0:
         filters += f", max price: {max_price}€"
         
-    return f"""You are helping a user monitor new listings on eBay Kleinanzeigen.
+    return f"""You are helping a user monitor new listings on Kleinanzeigen.
 
 **Search Parameters:**
 {filters}

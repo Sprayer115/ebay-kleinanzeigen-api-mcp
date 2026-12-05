@@ -1,7 +1,7 @@
 """
 Kleinanzeigen MCP Server - Main entry point.
 
-This MCP server exposes eBay Kleinanzeigen functionality to Claude and other LLM clients.
+This MCP server exposes Kleinanzeigen functionality to Claude and other LLM clients.
 It provides tools for searching listings and retrieving detailed information.
 
 Supports two transport modes:
@@ -109,7 +109,7 @@ def create_stdio_server():
     """Create MCP server for STDIO transport (local clients)."""
     from mcp.server.fastmcp import FastMCP
     
-    mcp = FastMCP(name="ebay-kleinanzeigen-search")
+    mcp = FastMCP(name="kleinanzeigen-search")
     
     # Register all tools and prompts
     from .tools import register_listing_tools
@@ -134,7 +134,7 @@ def create_sse_server():
     import uvicorn
     
     # Create MCP server instance
-    server = Server(name="ebay-kleinanzeigen-search")
+    server = Server(name="kleinanzeigen-search")
     
     # Register tools manually (FastMCP's decorators won't work here)
     from .tools import register_listing_tools_manual
@@ -176,7 +176,7 @@ def create_sse_server():
         from starlette.responses import JSONResponse
         return JSONResponse({
             "status": "ok",
-            "server": "ebay-kleinanzeigen-search",
+            "server": "kleinanzeigen-search",
             "version": "1.0.0",
             "transport": "sse",
             "endpoints": {
@@ -193,8 +193,8 @@ def create_sse_server():
         return JSONResponse({
             "openapi": "3.1.0",
             "info": {
-                "title": "eBay Kleinanzeigen Search MCP Server",
-                "description": "Model Context Protocol server for searching eBay Kleinanzeigen listings",
+                "title": "Kleinanzeigen Search MCP Server",
+                "description": "Model Context Protocol server for searching Kleinanzeigen listings",
                 "version": "1.0.0",
                 "contact": {
                     "name": "MCP Server",
@@ -278,7 +278,7 @@ def create_sse_server():
                         "properties": {
                             "query": {
                                 "type": "string",
-                                "description": "Suchbegriff für eBay Kleinanzeigen"
+                                "description": "Suchbegriff für Kleinanzeigen"
                             },
                             "location": {
                                 "type": "string",
@@ -301,7 +301,7 @@ def create_sse_server():
                         "properties": {
                             "listing_url": {
                                 "type": "string",
-                                "description": "URL des Inserats auf eBay Kleinanzeigen"
+                                "description": "URL des Inserats auf Kleinanzeigen"
                             }
                         },
                         "required": ["listing_url"]
@@ -314,7 +314,7 @@ def create_sse_server():
                 "tools": [
                     {
                         "name": "search_listings",
-                        "description": "Suche nach Inseraten auf eBay Kleinanzeigen",
+                        "description": "Suche nach Inseraten auf Kleinanzeigen",
                         "inputSchema": {
                             "$ref": "#/components/schemas/SearchListingsRequest"
                         }

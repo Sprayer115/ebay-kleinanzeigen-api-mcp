@@ -147,7 +147,7 @@ _TEMPLATE = """<!DOCTYPE html>
 
   <ul class="legend">
     <li>Sortieren: Spaltenname anklicken. Filtern: ▾ in der Spaltenüberschrift, dort einzelne Werte an- oder abwählen (wie in Excel) oder „Alle auswählen“ und „Auswahl aufheben“.</li>
-    <li>Die Spalten richten sich nach dem, was die Inserate hergeben. Merkmale der Kategorie (z. B. RAM, Speicher, Farbe) kommen von der Anzeigenseite, Generation, Prozessor, Grafikkarte stammen aus dem Anzeigentext („abgeleitet“ = aus Prozessor und Kernzahl geschlossen). „(leer)“ = nicht angegeben.</li>
+    <li>Die Spalten richten sich nach dem, was die Inserate hergeben. Merkmale der Kategorie (z. B. RAM, Speicher, Farbe) kommen von der Anzeigenseite, Generation, Prozessor, Grafikkarte, RAM stammen aus dem Anzeigentext („abgeleitet“ = aus Prozessor und Kernzahl geschlossen). Mit * markierte Werte sind aus dem Text gelesen und können falsch sein; ohne * hat der Verkäufer sie als Merkmal eingetragen. „(leer)“ = nicht angegeben.</li>
     <li>VRAM: <span class="tag t-ok">Zahl</span> steht im Inserat oder folgt aus dem GPU-Namen, <span class="tag t-model">≥ n GB (Modell)</span> folgt aus dem Gerät, <span class="tag t-warn">offen</span> nicht angegeben, beim Verkäufer erfragen.</li>
     <li>Preis wie angezeigt, „VB“ = Verhandlungsbasis. Ausgeblendet vor der Anzeige: __HIDDEN__ Inserate, die älter als das Alterslimit sind (weitere Angaben zur Suche oben unter dem Titel).</li>
   </ul>

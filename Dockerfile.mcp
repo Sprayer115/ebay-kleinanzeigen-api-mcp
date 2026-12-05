@@ -71,7 +71,7 @@ ENV PATH="/app/.venv/bin:$PATH" \
 
 # Metadata
 LABEL org.opencontainers.image.title="Kleinanzeigen MCP Server" \
-      org.opencontainers.image.description="MCP Server for eBay Kleinanzeigen - enables Claude to search and retrieve listings" \
+      org.opencontainers.image.description="MCP Server for Kleinanzeigen - enables Claude to search and retrieve listings" \
       org.opencontainers.image.version="1.0.0" \
       org.opencontainers.image.authors="iLux1"
 

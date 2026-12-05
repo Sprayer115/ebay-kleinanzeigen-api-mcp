@@ -1,7 +1,7 @@
 [project]
 name = "kleinanzeigen-mcp-server"
 version = "1.0.0"
-description = "MCP Server for eBay Kleinanzeigen - enables Claude to search and retrieve listings"
+description = "MCP Server for Kleinanzeigen - enables Claude to search and retrieve listings"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
