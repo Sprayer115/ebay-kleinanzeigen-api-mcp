@@ -447,7 +447,7 @@ async def _search_listings_impl(
                 older = f" {result.hidden_old} ältere Inserate wurden ausgeblendet." if result.hidden_old else ""
                 wanted = f" {hidden_wanted} Gesuche/Ankaufsanzeigen wurden ausgeblendet (hide_wanted)." if hidden_wanted else ""
                 hint = ""
-                if query and len(query.split()) > 1 and not result.hidden_old:
+                if query and len(query.split()) > 1 and not result.hidden_old and not hidden_wanted:
                     hint = (" Hinweis: Kleinanzeigen verlangt alle Suchwörter gleichzeitig (kein ODER). "
                             "Mit weniger oder allgemeineren Wörtern erneut suchen (z. B. nur Marke und Modell) und Menge oder Größe "
                             "über Filter wie min_ram_gb prüfen. 0 Treffer heißt nicht, dass es das Gerät nicht gibt.")
@@ -482,6 +482,8 @@ async def _search_listings_impl(
 
             title = "Kleinanzeigen: " + (query or "Suchergebnisse")
             sub = f"{len(items)} Inserate, {age_text}" + (f", {result.hidden_old} ältere ausgeblendet" if result.hidden_old else "")
+            if hidden_wanted:
+                sub += f", {hidden_wanted} Gesuche/Ankaufsanzeigen ausgeblendet"
             if result.hidden_filtered:
                 sub += f", {result.hidden_filtered} wegen RAM-/VRAM-Mindestwert ausgeblendet"
             if result.unchecked and (min_ram_gb or min_vram_gb):

@@ -187,23 +187,37 @@ _RAM_KEY = re.compile(
 )
 # Aufzählungen ("64 / 96 / 128 GB"), Höchstwerte ("max. 64 GB", "aufrüstbar bis 64GB") sind keine Ausstattung der Anzeige
 _RAM_BEFORE_AMBIG = re.compile(
-    r"(?:\b(?:max\.?|maximal|bis\s+zu|bis|aufr[üu]stbar|erweiterbar|up\s+to|upgrade\s+to|konfigur\w*)\s*(?:auf|zu|to)?[^.\n]{0,20}$)"
-    r"|(?:\d\s*(?:gb)?\s*(?:/|\boder\b|\bor\b)\s*$)|(?:\d-$)", re.I)
-_RAM_AFTER_AMBIG = re.compile(r"^\s*(?:/|\boder\b|\bor\b)\s*\d{1,4}\s?gb|^[^.\n]{0,12}\b(?:max\.?|maximal|aufr[üu]stbar|erweiterbar)\b", re.I)
+    # Wort unmittelbar vor der Zahl: "max. 64 GB", "bis zu 64 GB", "erweiterbar auf 64 GB", "aufrüstbar bis 64GB"
+    r"(?:\b(?:max\.?|maximal\w*|bis\s+zu|up\s+to|upgrade\s+to)\s*(?:konfiguration|ausbau|ram|arbeitsspeicher|speicher)?\s*:?\s*$)"
+    r"|(?:\b(?:erweiterbar|aufr[üu]stbar|upgradef[äa]hig|ausbaubar)\s+(?:auf|bis(?:\s+zu)?|max\.?)\s*$)"
+    # Aufzählung: "16 GB / 32 GB", "16GB oder 32GB", "16-32GB"
+    r"|(?:\d-$)", re.I)
+_RAM_LIST_PREV = re.compile(r"(?<![\d.,])(\d{1,4})\s*(?:gb)?\s*(?:/|\boder\b|\bor\b)\s*$", re.I)
+_RAM_AFTER_AMBIG = re.compile(r"^\s*(?:/|\boder\b|\bor\b)\s*\d{1,4}\s?gb\s*(?:RAM|(?:LP)?DDR\d)", re.I)  # "16 GB RAM / 32 GB RAM"
 
 
 def _ram_ambiguous(text: str, m: "re.Match[str]") -> bool:
     before = text[max(0, m.start() - 40): m.start()]
     after = text[m.end(): m.end() + 40]
+    prev = _RAM_LIST_PREV.search(before)       # "64 / 96 / 128 GB RAM": die Zahl davor ist selbst eine RAM-Größe
+    if prev and int(prev.group(1)) in _RAM_SIZES:
+        return True
     return bool(_RAM_BEFORE_AMBIG.search(before) or _RAM_AFTER_AMBIG.search(after))
 _RAM_BARE = re.compile(
     r"(?<![\d.,])(\d{1,4})\s?GB(?!\s*(?:SSD|HDD|NVMe|Flash|Fusion|Festplatte|Speicher|VRAM|Grafik|HBM|GDDR))", re.I
 )
 
 
+_RAM_KIT = re.compile(r"(?<![\d.,])([2-8])\s?[x×]\s?(\d{1,3})\s?GB\s*(?:LP)?DDR\d", re.I)
+
+
 def detect_ram_gb(title: str, description: str = "", product: Optional[str] = None) -> Optional[int]:
     """RAM aus dem Text. Eine bloße Zahl im Titel ('64GB') zählt nur bei Apple-Geräten als RAM (sonst oft Speicher)."""
     for text in (title or "", description or ""):
+        for m in _RAM_KIT.finditer(text):          # "2x 8GB DDR4" = 16 GB
+            v = int(m.group(1)) * int(m.group(2))
+            if v in _RAM_SIZES and not _ram_ambiguous(text, m):
+                return v
         for m in _RAM_KEY.finditer(text):
             v = int(m.group(1) or m.group(2) or m.group(3))
             if v in _RAM_SIZES and not _ram_ambiguous(text, m):
@@ -235,16 +249,18 @@ _GPU_PATTERNS = [
     re.compile(r"\bPro\s+(5[5-8]\d(?:X)?)\b", re.I),          # nur Apple: Radeon Pro 555 ... 580
     re.compile(r"\b(5[3-7]00)(\s?XT)?\b", re.I),                 # nur Apple: Radeon Pro 5300 ... 5700 (iMac 2019/2020)
     re.compile(
-        r"\b((?:GeForce\s+)?(?:GTX|RTX|GT)\s?\d{3,4}(?:\s?(?:Ti|Super|M))?|Quadro\s+\w+\d+|RX\s?\d{3,4}(?:\s?(?:XT|M))?"
-        r"|Radeon\s+\d{3}M|Arc\s+[AB]\d{3}M?|Iris\s+Xe)\b", re.I),
+        r"\b((?:GeForce\s+)?(?:GTX|RTX|GT)\s?\d{3,4}(?:\s?Ti)?(?:\s?(?:Super|M))?|Quadro\s+\w+\d+|RX\s?\d{3,4}(?:\s?(?:XTX|XT|M))?"
+        r"|Radeon\s+(?:\d{3}M|\d{4}S)|Arc\s+[AB]\d{3}M?|Iris\s+Xe)\b", re.I),
 ]
 _APPLE_ONLY_GPU = {3, 4}
 _VRAM_EXPL = re.compile(
     r"(?<![\d.,])(\d{1,2})\s?GB\s*(?:VRAM|Grafik\w*|GDDR\d?\w*|HBM\d?\w*|Videospeicher)|"
-    r"(?:VRAM|Grafik\w*|Videospeicher)[^.\n]{0,30}?(?<![\d.,])(\d{1,2})\s?GB(?!\s*(?:RAM|DDR|SSD|HDD|Flash|Speicher|Arbeitsspeicher|NVMe))",
+    # Schlüsselwort und Zahl unmittelbar beieinander ("VRAM: 8 GB", "Grafikspeicher 16GB"), nicht "Grafik: Radeon 780M, 32GB, 1TB"
+    r"(?:VRAM|Grafikspeicher|Videospeicher|Grafik\w*)\s*[:=\-–]?\s*(?<![\d.,])(\d{1,2})\s?GB(?!\s*(?:RAM|(?:LP)?DDR|SSD|HDD|Flash|Speicher|Arbeitsspeicher|NVMe))",
     re.I,
 )
-_VRAM_NEAR = re.compile(r"(?<![\d.,])(\d{1,2})\s?GB(?!\s*(?:RAM|DDR|SSD|HDD|Flash|Fusion|Speicher|Arbeitsspeicher|NVMe))", re.I)
+_VRAM_NEAR = re.compile(r"(?<![\d.,])(\d{1,2})\s?GB(?!\s*(?:RAM|(?:LP)?DDR|SSD|HDD|Flash|Fusion|Speicher|Arbeitsspeicher|NVMe))", re.I)
+_GPU_INTEGRATED = re.compile(r"^(?:Radeon\s+(?:\d{3}M|\d{4}S)|Iris\s+Xe)$", re.I)   # teilen sich den Arbeitsspeicher
 
 
 def _norm_gpu(m: "re.Match[str]", idx: int) -> str:
@@ -274,6 +290,9 @@ def detect_gpu(title: str, description: str = "", product: Optional[str] = None)
                 continue  # nackte Zahlen wie "5600" (DDR5-5600) sind ohne Apple-Gerät keine Grafikkarte
             if idx == 4 and not re.search(r"imac|radeon|amd|grafik|gpu|xt", text, re.I):
                 continue
+            if idx == 5 and re.match(r"(?:GeForce\s+)?(?:GT|RX)\b|(?:GeForce\s+)?GT\s?\d|RX\s?\d", m.group(1), re.I) \
+                    and not re.search(r"nvidia|geforce|radeon|amd|gpu|grafik|vram|rtx|gtx", text, re.I):
+                continue  # "Ford Mustang GT 500", "Lexus RX 450" sind keine Grafikkarten
             gpu, span = _norm_gpu(m, idx), m.span()
             break
     if gpu is None and product:
@@ -292,6 +311,8 @@ def detect_gpu(title: str, description: str = "", product: Optional[str] = None)
             vram = int(mm.group(1))
     if vram is not None and not (1 <= vram <= 64):
         vram = None
+    if gpu and _GPU_INTEGRATED.match(gpu):
+        vram = None   # integrierte Grafik hat keinen eigenen Grafikspeicher; eine Zahl im Text ist der Arbeitsspeicher
     table = _VRAM_BY_NAME.get(gpu.lower()) if gpu else None
     if vram is None and table:
         vram = table
@@ -492,7 +513,7 @@ def _fmt_vram(it: Listing) -> Optional[str]:
     if it.vram_gb:
         return f"{it.vram_gb} GB*"
     if it.vram_min:
-        return f"≥ {it.vram_min} GB (Modell)*"
+        return f"≥ {it.vram_min} GB (Modell)"
     return "offen" if it.gpu else None
 
 

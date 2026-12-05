@@ -41,7 +41,7 @@ def test_integrierte_grafik_ohne_vram_zahl():
     for text in (UM870, UM790):
         g = detect_gpu("Minisforum Mini PC", text, None)
         assert g["vram_gb"] is None
-        assert g["gpu"] in (None, "Radeon 780M")
+        assert g["gpu"] == "Radeon 780M"
 
 
 def test_moderne_grafikkarte_mit_vram():
@@ -96,9 +96,43 @@ def test_textwerte_werden_markiert():
     it2.analyse()
     text = markdown_table([it, it2])
     assert "32 GB*" in text          # aus Text gelesen
-    assert "16 GB*" not in text      # Merkmal des Verkäufers, keine Markierung
+    assert "| 16 GB |" in text       # Merkmal des Verkäufers, keine Markierung
+    assert "16 GB*" not in text
 
 
 def test_einheiten_sortierung():
     assert _leading_number("1 TB") == 1024.0
     assert _leading_number("2.5 Zoll") == 2.5
+
+
+def test_ram_mit_hoechstwert_bleibt_erhalten():
+    # Der Wert vor dem Zusatz stimmt, nur die Zahl nach "max."/"erweiterbar" soll nicht zählen
+    for text, erwartet in [
+        ("16 GB RAM (max. 64 GB)", 16),
+        ("8 GB RAM, erweiterbar auf 32 GB", 8),
+        ("Arbeitsspeicher: 16 GB (aufrüstbar bis 64 GB)", 16),
+        ("Intel i5 8500 / 16GB RAM / 512GB SSD", 16),
+        ("Konfiguration: i7, 32 GB RAM, 1 TB SSD", 32),
+        ("Versand bis Freitag, 16 GB RAM", 16),
+        ("Akku hält bis zu 8 Stunden, 16 GB RAM", 16),
+    ]:
+        assert detect_ram_gb("Rechner", text) == erwartet, text
+
+
+def test_ram_riegelpaar():
+    assert detect_ram_gb("Kit", "2x 8GB DDR4 3200") == 16
+    assert detect_ram_gb("Kit", "4 x 16GB DDR5") == 64
+
+
+def test_integrierte_grafik_hat_keinen_eigenen_vram():
+    assert detect_gpu("PC", "Grafik: Radeon 780M, 32GB, 1TB", None)["vram_gb"] is None
+    assert detect_gpu("Laptop", "Intel Iris Xe Grafik, 16 GB LPDDR5", None)["vram_gb"] is None
+    assert detect_gpu("Laptop", "RTX 3060 6GB Grafikspeicher", None)["vram_gb"] == 6
+
+
+def test_gpu_namen_vollstaendig_und_ohne_autos():
+    assert detect_gpu("PC", "AMD RX 7900 XTX Grafikkarte", None)["gpu"] == "RX 7900 XTX"
+    assert detect_gpu("PC", "RTX 4070 Ti Super", None)["gpu"] == "RTX 4070 Ti Super"
+    assert detect_gpu("Mini PC", "AMD Radeon 8060S Grafik", None)["gpu"] == "Radeon 8060S"
+    assert detect_gpu("Ford Mustang GT 500 Cabrio", "", None)["gpu"] is None
+    assert detect_gpu("Lexus RX 450 Hybrid", "", None)["gpu"] is None
