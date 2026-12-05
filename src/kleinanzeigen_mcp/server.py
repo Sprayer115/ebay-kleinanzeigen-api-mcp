@@ -119,7 +119,7 @@ def create_stdio_server():
     register_prompts(mcp)
     
     logger.info("Kleinanzeigen MCP Server initialized (STDIO mode)")
-    logger.info("Available tools: search_listings, get_listing_details")
+    logger.info("Available tools: search_listings, list_categories, get_category_filters, get_listing_details")
     logger.info("Available prompts: find_deals, compare_listings, monitor_search")
     
     return mcp
@@ -144,7 +144,7 @@ def create_sse_server():
     register_prompts_manual(server)
     
     logger.info("Kleinanzeigen MCP Server initialized (SSE mode)")
-    logger.info("Available tools: search_listings, get_listing_details")
+    logger.info("Available tools: search_listings, list_categories, get_category_filters, get_listing_details")
     logger.info("Available prompts: find_deals, compare_listings, monitor_search")
     
     # Create SSE transport
@@ -344,11 +344,32 @@ def create_sse_server():
             }
         })
     
+    async def handle_table(request):
+        """Sortierbare HTML-Tabelle einer Suche. Der Token im Pfad ist unratbar (128 Bit) und läuft nach 7 Tagen ab."""
+        from starlette.responses import HTMLResponse, PlainTextResponse
+        from .webtable import get_table
+        html = get_table(request.path_params["token"])
+        if html is None:
+            return PlainTextResponse("Tabelle abgelaufen oder unbekannt. Suche erneut ausführen.", status_code=404)
+        import secrets as _secrets
+        nonce = _secrets.token_urlsafe(16)
+        return HTMLResponse(html.replace("__NONCE__", nonce), headers={
+            "Cache-Control": "no-store",
+            "X-Robots-Tag": "noindex",
+            "Referrer-Policy": "no-referrer",
+            "X-Content-Type-Options": "nosniff",
+            "Content-Security-Policy": (
+                f"default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-{nonce}'; "
+                "base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+            ),
+        })
+
     # Create Starlette app
     app = Starlette(
-        debug=True,
+        debug=False,
         routes=[
             Route("/", endpoint=handle_health, methods=["GET"]),
+            Route("/t/{token}", endpoint=handle_table, methods=["GET"]),
             Route("/openapi.json", endpoint=handle_openapi, methods=["GET"]),
             Route("/sse", endpoint=SSEApp(), methods=["GET"]),
             Route("/messages", endpoint=MessagesApp(), methods=["POST"]),
